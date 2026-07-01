@@ -1,0 +1,38 @@
+name: release
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Nim
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: "2.2.10"
+
+      - name: Install cosmocc toolchain
+        run: |
+          mkdir -p "$HOME/.cosmocc"
+          cd "$HOME/.cosmocc"
+          curl -fsSL https://cosmo.zip/pub/cosmocc/cosmocc.zip -o cosmocc.zip
+          unzip -q cosmocc.zip
+          echo "COSMOCC=$HOME/.cosmocc/bin/cosmocc" >> "$GITHUB_ENV"
+
+      - name: Build portable APE
+        run: nim buildPortable
+
+      - name: Create release and upload binary
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/alpinscript
+          fail_on_unmatched_files: true
+          generate_release_notes: true
