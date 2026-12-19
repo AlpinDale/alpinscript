@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
 #: desc: Install the NVIDIA CUDA toolkit on a fresh Ubuntu VM
-#: usage: alpinscript cuda [--version 13.0]
+#: usage: alpinscript cuda [--version X.Y|latest]
 set -euo pipefail
 # shellcheck source=scripts/_prelude.sh
 source "${ALPINSCRIPT_PRELUDE:?ALPINSCRIPT_PRELUDE is not set; run via the alpinscript binary}"
 
-readonly SUPPORTED_VERSIONS="12.8 12.9 13.0 13.1 13.2 13.3"
 version="13.0"
 
 usage() {
   cat <<'EOF'
 Install the NVIDIA CUDA toolkit via NVIDIA's apt network repository.
 
-Usage: alpinscript cuda [--version X.Y]
+Usage: alpinscript cuda [--version X.Y|latest]
 
 Options:
-  --version X.Y   CUDA minor version to install (default: 13.0)
-                  Supported: 12.8 12.9 13.0 13.1 13.2 13.3
+  --version VER   CUDA minor version (X.Y, e.g. 12.8, 13.0, 13.5) or 'latest'
+                  available in NVIDIA's apt repository (default: 13.0)
   -h, --help      Show this help
 
 Detects the Ubuntu release (22.04 / 24.04) and CPU architecture
@@ -33,10 +32,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-case " $SUPPORTED_VERSIONS " in
-  *" $version "*) ;;
-  *) die "unsupported CUDA version '$version' (supported: $SUPPORTED_VERSIONS)" ;;
-esac
+if [ "$version" = "latest" ]; then
+  pkg="cuda-toolkit"
+  cuda_home="/usr/local/cuda"
+elif [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+  pkg="cuda-toolkit-${version/./-}"    # 13.0 -> 13-0
+  cuda_home="/usr/local/cuda-${version}"
+else
+  die "invalid CUDA version '$version' (expected MAJOR.MINOR, e.g. 13.0, or 'latest')"
+fi
 
 # Map the running system to NVIDIA's repository path components.
 distro_id="$(os_release_field ID || true)"
@@ -55,8 +59,6 @@ case "$(cpu_arch)" in
 esac
 
 repo_base="https://developer.download.nvidia.com/compute/cuda/repos/${repo_distro}/${repo_arch}"
-pkg_suffix="${version/./-}"          # 13.0 -> 13-0
-cuda_home="/usr/local/cuda-${version}"
 
 log "Installing CUDA ${version} for ${repo_distro}/${repo_arch}"
 
@@ -73,7 +75,15 @@ as_root dpkg -i "$workdir/$keyring_deb"
 
 # Install the toolkit from the freshly added repository.
 apt_update
-apt_install "cuda-toolkit-${pkg_suffix}"
+if ! apt-cache show "$pkg" >/dev/null 2>&1; then
+  available="$(apt-cache pkgnames cuda-toolkit- 2>/dev/null \
+    | grep -E '^cuda-toolkit-[0-9]+-[0-9]+$' \
+    | sed 's/^cuda-toolkit-//; s/-/./' \
+    | sort -Vu \
+    | paste -sd' ' - || true)"
+  die "CUDA ${version} (package '${pkg}') is not available in ${repo_distro}/${repo_arch}${available:+ (available: ${available})}"
+fi
+apt_install "$pkg"
 
 # Persist CUDA_HOME and PATH for future shells (shell-aware, idempotent).
 persist_env CUDA_HOME "$cuda_home"
