@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.1.0"
+version       = "0.2.0"
 author        = "alpindale"
 description   = "Self-contained runner for personal provisioning scripts"
 license       = "MIT"
